@@ -1,14 +1,63 @@
 """Catalogue data access (all SQL lives here) producing pure engine records.
 
-`load_catalog_from_csv` supports offline tests; `load_catalog(session)` is used by the API.
+`load_catalog_from_csv` supports offline tests; `load_catalog_snapshot(session)` powers the API TTL cache.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import pathlib
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
 from app.engine.models import Catalog, CommodityRecord, CompatibilityRecord, StructureRecord
+
+
+@dataclass(frozen=True)
+class CatalogSnapshot:
+    """Immutable in-memory snapshot of all 3 catalog tables + pre-indexed lookups & ETag."""
+    catalog: Catalog
+    commodities_by_id_order: tuple[tuple[int, CommodityRecord], ...]
+    commodity_by_id: dict[int, tuple[int, CommodityRecord]]
+    commodity_by_slug: dict[str, tuple[int, CommodityRecord]]
+    structures_by_code_order: tuple[tuple[int, StructureRecord], ...]
+    structure_by_code: dict[str, tuple[int, StructureRecord]]
+    data_version: str
+    digest: str
+
+    def etag_for(self, scope: str = "catalog") -> str:
+        scoped = hashlib.sha256(f"{self.data_version}:{self.digest}:{scope}".encode("utf-8")).hexdigest()[:16]
+        return f'"{self.data_version}-{scoped}"'
+
+    def list_commodities_dicts(self) -> list[dict[str, Any]]:
+        return [
+            dict(
+                id=cid,
+                slug=rec.slug,
+                name=rec.name,
+                category=rec.category,
+                physical_state=rec.physical_state,
+            )
+            for cid, rec in self.commodities_by_id_order
+        ]
+
+    def get_commodity_by_key(self, key: str) -> tuple[int, CommodityRecord] | None:
+        if key.isdigit():
+            return self.commodity_by_id.get(int(key))
+        return self.commodity_by_slug.get(key)
+
+    def filter_structures(
+        self,
+        format_type: str | None = None,
+        physical_state: str | None = None,
+    ) -> list[tuple[int, StructureRecord]]:
+        out = list(self.structures_by_code_order)
+        if format_type:
+            out = [(i, s) for i, s in out if s.format_type == format_type]
+        if physical_state:
+            out = [(i, s) for i, s in out if physical_state in s.compatible_states]
+        return out
 
 
 def _plain(v: Any) -> Any:
@@ -52,26 +101,59 @@ def ping(session: Any) -> None:
     session.execute(text("SELECT 1"))
 
 
-def load_catalog(session: Any) -> Catalog:
+def load_catalog_snapshot(session: Any, *, data_version: str = "d1.0") -> CatalogSnapshot:
     from sqlalchemy import select
 
     from app.db.models import FoodCommodity, FoodPackagingCompatibility, PackagingStructure
 
-    foods = [_row_dict(o) for o in session.scalars(select(FoodCommodity).order_by(FoodCommodity.slug))]
-    packs = [_row_dict(o) for o in session.scalars(select(PackagingStructure).order_by(PackagingStructure.code))]
-    slug_by_id = {o["id"]: o["slug"] for o in foods}
-    code_by_id = {o["id"]: o["code"] for o in packs}
-    compats = []
+    food_rows = [_row_dict(o) for o in session.scalars(select(FoodCommodity).order_by(FoodCommodity.id))]
+    pack_rows = [_row_dict(o) for o in session.scalars(select(PackagingStructure).order_by(PackagingStructure.code))]
+
+    slug_by_id = {o["id"]: o["slug"] for o in food_rows}
+    code_by_id = {o["id"]: o["code"] for o in pack_rows}
+
+    compat_rows = []
     for o in session.scalars(select(FoodPackagingCompatibility)):
         d = _row_dict(o)
         d["food_slug"] = slug_by_id[d["food_id"]]
         d["packaging_code"] = code_by_id[d["packaging_id"]]
-        compats.append(d)
-    return Catalog(
-        commodities=tuple(_pick(CommodityRecord, f) for f in foods),
-        structures=tuple(_pick(StructureRecord, p) for p in packs),
-        compatibility=tuple(sorted((_pick(CompatibilityRecord, c) for c in compats), key=_compat_key)),
+        compat_rows.append(d)
+
+    commodities_with_id = tuple((int(f["id"]), _pick(CommodityRecord, f)) for f in food_rows)
+    structures_with_id = tuple((int(p["id"]), _pick(StructureRecord, p)) for p in pack_rows)
+
+    catalog = Catalog(
+        commodities=tuple(sorted((rec for _, rec in commodities_with_id), key=lambda r: r.slug)),
+        structures=tuple(rec for _, rec in structures_with_id),
+        compatibility=tuple(sorted((_pick(CompatibilityRecord, c) for c in compat_rows), key=_compat_key)),
     )
+
+    digest_payload = json.dumps(
+        {
+            "v": data_version,
+            "c": [[cid, rec.slug] for cid, rec in commodities_with_id],
+            "s": [[sid, rec.code] for sid, rec in structures_with_id],
+            "n_compat": len(catalog.compatibility),
+            "cat": json.loads(catalog.model_dump_json()),
+        },
+        sort_keys=True,
+    )
+    digest = hashlib.sha256(digest_payload.encode("utf-8")).hexdigest()[:16]
+
+    return CatalogSnapshot(
+        catalog=catalog,
+        commodities_by_id_order=commodities_with_id,
+        commodity_by_id={cid: (cid, rec) for cid, rec in commodities_with_id},
+        commodity_by_slug={rec.slug: (cid, rec) for cid, rec in commodities_with_id},
+        structures_by_code_order=structures_with_id,
+        structure_by_code={rec.code: (sid, rec) for sid, rec in structures_with_id},
+        data_version=data_version,
+        digest=digest,
+    )
+
+
+def load_catalog(session: Any) -> Catalog:
+    return load_catalog_snapshot(session).catalog
 
 
 def load_catalog_from_db(database_url: str) -> Catalog:

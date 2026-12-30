@@ -116,7 +116,46 @@ def build_template_explanation(
     )
 
 
+_MAX_PROMPT_EXCERPT_CHARS = 550
+
+
+def _trim_prompt_excerpt(text: str, max_chars: int = _MAX_PROMPT_EXCERPT_CHARS) -> str:
+    cleaned = " ".join(text.split())
+    if len(cleaned) <= max_chars:
+        return cleaned
+    return f"{cleaned[:max_chars].rstrip()}…"
+
+
 def _build_explainer_user_prompt(result: EngineResult, citations: list[Citation]) -> str:
+    rec = result.recommendation
+    compact_rec = None
+    if rec is not None:
+        compact_rec = {
+            "code": rec.code,
+            "name": rec.name,
+            "format_type": rec.format_type,
+            "layers": [lyr.model_dump() for lyr in rec.layers],
+            "total_thickness_um": rec.total_thickness_um,
+            "targets": rec.targets,
+            "achieved": rec.achieved,
+            "sealability": rec.sealability,
+            "light_barrier": rec.light_barrier,
+            "map": rec.map.model_dump(),
+            "shelf_life": rec.shelf_life.model_dump(),
+            "cost_tier": rec.cost_tier,
+            "sustainability": rec.sustainability.model_dump(),
+            "evidence_level": rec.evidence_level,
+            "score_total": round(rec.score.total, 2),
+        }
+
+    # Keep R11_CRUSH rejection visible alongside top sample rejections while avoiding prompt bloat
+    crush_rejs = [r for r in result.rejected if r.rule_id == "R11_CRUSH"][:2]
+    other_rejs = [r for r in result.rejected if r.rule_id != "R11_CRUSH"][:4]
+    sample_rejections = [
+        {"code": r.code, "rule_id": r.rule_id, "mode": r.mode, "message": r.message}
+        for r in (crush_rejs + other_rejs)[:6]
+    ]
+
     compact_engine = {
         "status": result.status,
         "effective_profile": {
@@ -132,7 +171,7 @@ def _build_explainer_user_prompt(result: EngineResult, citations: list[Citation]
             "req_otr_max": result.effective_profile.req_otr_max,
             "req_wvtr_max": result.effective_profile.req_wvtr_max,
         },
-        "recommendation": result.recommendation.model_dump() if result.recommendation else None,
+        "recommendation": compact_rec,
         "alternatives": [
             {
                 "code": a.code,
@@ -141,15 +180,15 @@ def _build_explainer_user_prompt(result: EngineResult, citations: list[Citation]
                 "contrast_reason": a.contrast_reason,
                 "cost_tier": a.cost_tier,
                 "sustainability": a.sustainability.model_dump(),
-                "score": a.score.model_dump(),
-                "map": a.map.model_dump(),
+                "score_total": round(a.score.total, 2),
+                "map_mode": a.map.mode,
             }
             for a in result.alternatives
         ],
         "alternatives_note": result.alternatives_note,
         "safety_flags": [f.model_dump() for f in result.safety_flags],
         "warnings": result.warnings,
-        "sample_rejections": [r.model_dump() for r in result.rejected[:10]],
+        "sample_rejections": sample_rejections,
     }
     compact_citations = [
         {
@@ -157,16 +196,16 @@ def _build_explainer_user_prompt(result: EngineResult, citations: list[Citation]
             "source_file": c.source_file,
             "page_number": c.page_number,
             "topic": c.topic,
-            "excerpt": c.excerpt,
+            "excerpt": _trim_prompt_excerpt(c.excerpt),
         }
         for c in citations
     ]
     return (
         "<ENGINE_RESULT_JSON>\n"
-        f"{json.dumps(compact_engine, ensure_ascii=False, indent=2)}\n"
+        f"{json.dumps(compact_engine, ensure_ascii=False, separators=(',', ':'))}\n"
         "</ENGINE_RESULT_JSON>\n\n"
         "<EVIDENCE_CITATIONS_JSON>\n"
-        f"{json.dumps(compact_citations, ensure_ascii=False, indent=2)}\n"
+        f"{json.dumps(compact_citations, ensure_ascii=False, separators=(',', ':'))}\n"
         "</EVIDENCE_CITATIONS_JSON>\n\n"
         "Generate the grounded ExplanationOutput JSON strictly obeying the contract."
     )

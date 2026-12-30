@@ -1,12 +1,18 @@
-"""Grounded multi-aspect citation retriever driven by `EngineResult` (architecture.md §6.5)."""
+"""Grounded multi-aspect citation retriever driven by `EngineResult` (architecture.md §6.5).
+
+Embeds all generated aspect queries in a single batched ONNX pass and groups ChromaDB
+HNSW queries sharing the same `where` filter.
+"""
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import dataclass
 from typing import Any
 
 from app.engine.models import EngineResult
 from app.rag.models import Citation, CitationTopic
+from app.rag.store import get_embedding_function
 
 log = logging.getLogger("app.rag.retriever")
 
@@ -186,7 +192,6 @@ def build_retrieval_queries(result: EngineResult) -> list[QuerySpec]:
     # 4. Regulatory compliance query (never relax jurisdiction filter per §6.5)
     if p.jurisdiction in ("FSSAI", "FDA"):
         if p.jurisdiction == "FSSAI":
-            # `where` already restricts strictly to FSSAI chunks; focus query text on substantive clauses
             q_reg = (
                 f"plastic multi-layer food contact packaging material Schedule specific migration limit "
                 f"polyethylene polypropylene polyester aluminium paperboard {format_words}"
@@ -207,65 +212,133 @@ def build_retrieval_queries(result: EngineResult) -> list[QuerySpec]:
     return specs
 
 
-def _run_single_query(
-    collection: Any,
-    spec: QuerySpec,
-    per_query_k: int,
+def _parse_hits_row(
+    ids_row: list[Any],
+    docs_row: list[Any],
+    metas_row: list[Any],
+    dists_row: list[Any],
+    topic: CitationTopic,
 ) -> list[Citation]:
-    def _exec(where_filter: dict[str, Any] | None) -> list[Citation]:
+    hits: list[Citation] = []
+    for cid, doc, meta, dist in zip(ids_row, docs_row, metas_row, dists_row):
+        if not meta or not doc:
+            continue
+        sf = str(meta.get("source_file", "")).strip()
+        pnum = int(meta.get("page_number") or 0)
+        if not sf or pnum < 1:
+            continue
+        body = _strip_context_header(str(doc))
+        if not body or len(body) < 35:
+            continue
+        score = round(max(0.0, min(1.0, 1.0 - float(dist))), 4)
+        hits.append(
+            Citation(
+                chunk_id=str(meta.get("chunk_id") or cid),
+                source_file=sf,
+                page_number=pnum,
+                doc_type=str(meta.get("doc_type") or "pdf"),
+                title=str(meta.get("title") or sf),
+                excerpt=_trim_excerpt(body),
+                relevance_score=score,
+                topic=topic,
+            )
+        )
+    return hits
+
+
+def _where_key(where: dict[str, Any] | None) -> str:
+    if where is None:
+        return "__NONE__"
+    return json.dumps(where, sort_keys=True)
+
+
+def _execute_batched_queries(
+    collection: Any,
+    specs: list[QuerySpec],
+    per_query_k: int,
+) -> list[list[Citation]]:
+    """Embed all `specs` in a single ONNX pass and batch Chroma queries by `where` filter."""
+    if not specs:
+        return []
+
+    ef = getattr(collection, "_embedding_function", None) or get_embedding_function()
+    all_embeddings = ef([s.query_text for s in specs])
+
+    results_by_idx: list[list[Citation]] = [[] for _ in specs]
+
+    # Group aspect indices sharing identical `where` filter (e.g., unfiltered or shared topic_safety)
+    groups: dict[str, tuple[dict[str, Any] | None, list[int]]] = {}
+    for idx, spec in enumerate(specs):
+        wkey = _where_key(spec.where)
+        if wkey not in groups:
+            groups[wkey] = (spec.where, [idx])
+        else:
+            groups[wkey][1].append(idx)
+
+    for where_filter, indices in groups.values():
+        group_embs = [all_embeddings[i] for i in indices]
         kwargs: dict[str, Any] = {
-            "query_texts": [spec.query_text],
+            "query_embeddings": group_embs,
             "n_results": per_query_k,
             "include": ["documents", "metadatas", "distances"],
         }
         if where_filter is not None:
             kwargs["where"] = where_filter
-        raw = collection.query(**kwargs)
-        ids = (raw.get("ids") or [[]])[0]
-        docs = (raw.get("documents") or [[]])[0]
-        metas = (raw.get("metadatas") or [[]])[0]
-        dists = (raw.get("distances") or [[]])[0]
+        try:
+            raw = collection.query(**kwargs)
+            all_ids = raw.get("ids") or []
+            all_docs = raw.get("documents") or []
+            all_metas = raw.get("metadatas") or []
+            all_dists = raw.get("distances") or []
+            for pos, spec_idx in enumerate(indices):
+                if pos < len(all_ids):
+                    results_by_idx[spec_idx] = _parse_hits_row(
+                        all_ids[pos],
+                        all_docs[pos] if pos < len(all_docs) else [],
+                        all_metas[pos] if pos < len(all_metas) else [],
+                        all_dists[pos] if pos < len(all_dists) else [],
+                        specs[spec_idx].topic,
+                    )
+        except Exception:  # noqa: BLE001
+            for spec_idx in indices:
+                results_by_idx[spec_idx] = []
 
-        hits: list[Citation] = []
-        for cid, doc, meta, dist in zip(ids, docs, metas, dists):
-            if not meta or not doc:
+    # §6.5 filter relaxation: batch all weak/empty relaxable specs in one unfiltered query using precomputed embeddings
+    relax_indices = [
+        idx
+        for idx, spec in enumerate(specs)
+        if spec.allow_relax
+        and spec.where is not None
+        and (not results_by_idx[idx] or results_by_idx[idx][0].relevance_score < 0.25)
+    ]
+    if relax_indices:
+        relax_embs = [all_embeddings[i] for i in relax_indices]
+        raw_unfiltered = collection.query(
+            query_embeddings=relax_embs,
+            n_results=per_query_k,
+            include=["documents", "metadatas", "distances"],
+        )
+        u_ids = raw_unfiltered.get("ids") or []
+        u_docs = raw_unfiltered.get("documents") or []
+        u_metas = raw_unfiltered.get("metadatas") or []
+        u_dists = raw_unfiltered.get("distances") or []
+        for pos, spec_idx in enumerate(relax_indices):
+            if pos >= len(u_ids):
                 continue
-            sf = str(meta.get("source_file", "")).strip()
-            pnum = int(meta.get("page_number") or 0)
-            if not sf or pnum < 1:
-                continue
-            body = _strip_context_header(str(doc))
-            if not body or len(body) < 35:
-                continue
-            score = round(max(0.0, min(1.0, 1.0 - float(dist))), 4)
-            hits.append(
-                Citation(
-                    chunk_id=str(meta.get("chunk_id") or cid),
-                    source_file=sf,
-                    page_number=pnum,
-                    doc_type=str(meta.get("doc_type") or "pdf"),
-                    title=str(meta.get("title") or sf),
-                    excerpt=_trim_excerpt(body),
-                    relevance_score=score,
-                    topic=spec.topic,
-                )
+            unfiltered_hits = _parse_hits_row(
+                u_ids[pos],
+                u_docs[pos] if pos < len(u_docs) else [],
+                u_metas[pos] if pos < len(u_metas) else [],
+                u_dists[pos] if pos < len(u_dists) else [],
+                specs[spec_idx].topic,
             )
-        return hits
+            by_id = {h.chunk_id: h for h in results_by_idx[spec_idx]}
+            for u in unfiltered_hits:
+                if u.chunk_id not in by_id:
+                    by_id[u.chunk_id] = u
+            results_by_idx[spec_idx] = sorted(by_id.values(), key=lambda c: (-c.relevance_score, c.chunk_id))
 
-    try:
-        hits = _exec(spec.where)
-    except Exception:  # noqa: BLE001
-        hits = []
-
-    # §6.5 filter relaxation when filtered results are empty/weak (never relax regulatory jurisdiction)
-    if spec.allow_relax and spec.where is not None and (not hits or hits[0].relevance_score < 0.25):
-        unfiltered = _exec(None)
-        by_id = {h.chunk_id: h for h in hits}
-        for u in unfiltered:
-            if u.chunk_id not in by_id:
-                by_id[u.chunk_id] = u
-        hits = sorted(by_id.values(), key=lambda c: (-c.relevance_score, c.chunk_id))
-    return hits
+    return results_by_idx
 
 
 def retrieve_citations(
@@ -275,10 +348,11 @@ def retrieve_citations(
     per_query_k: int = 8,
     max_total: int = 8,
     min_score: float = 0.15,
+    raise_on_error: bool = False,
 ) -> list[Citation]:
     """Retrieve, deduplicate, and balance grounded citations across aspects (§6.5).
 
-    Gracefully returns `[]` if `collection` is `None` or unavailable.
+    Gracefully returns `[]` if `collection` is `None` or unavailable (unless `raise_on_error=True`).
     """
     if collection is None:
         log.warning("Vector store collection is unavailable; returning citations=[]")
@@ -286,11 +360,11 @@ def retrieve_citations(
 
     try:
         specs = build_retrieval_queries(result)
-        buckets: list[list[Citation]] = []
-        for spec in specs:
-            hits = [h for h in _run_single_query(collection, spec, per_query_k) if h.relevance_score >= min_score]
-            buckets.append(hits)
+        raw_buckets = _execute_batched_queries(collection, specs, per_query_k)
+        buckets = [[h for h in hits if h.relevance_score >= min_score] for hits in raw_buckets]
     except Exception as exc:  # noqa: BLE001
+        if raise_on_error:
+            raise
         log.warning("Citation retrieval failed (%s); returning citations=[]", type(exc).__name__)
         return []
 

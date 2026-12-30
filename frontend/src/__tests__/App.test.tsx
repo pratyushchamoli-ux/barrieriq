@@ -316,6 +316,7 @@ describe("BarrierIQ Frontend Workspace", () => {
 
   beforeEach(() => {
     fetchMock.mockReset();
+    window.sessionStorage.clear();
     vi.stubGlobal("fetch", fetchMock);
   });
 
@@ -345,6 +346,14 @@ describe("BarrierIQ Frontend Workspace", () => {
         return jsonResponse({ items: filtered });
       }
       if (url.endsWith("/api/v1/recommendations")) {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        if (body.explain === false) {
+          return jsonResponse({
+            ...MOCK_CHIPS_RECOMMENDATION,
+            explanation_mode: "none",
+            explanation: null,
+          });
+        }
         return jsonResponse(MOCK_CHIPS_RECOMMENDATION);
       }
       return jsonResponse({ error: { code: "not_found", message: "Not mocked" } }, 404);
@@ -381,16 +390,26 @@ describe("BarrierIQ Frontend Workspace", () => {
       "accelerated shelf-life validation required",
     );
 
-    // Grounded explanation & highlighted citation
-    expect(screen.getByTestId("explanation-mode-badge")).toHaveTextContent("LLM Grounded");
+    // Grounded explanation & highlighted citation on Rationale & Evidence sub-tab (hydrates via Phase B)
+    await user.click(screen.getByRole("tab", { name: /Rationale & Evidence/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("explanation-mode-badge")).toHaveTextContent("LLM Grounded");
+    });
     const citedCard = screen.getByTestId("citation-linde_p81_c00");
     expect(citedCard).toHaveTextContent("Referenced in Explanation");
     expect(citedCard).toHaveTextContent("Linde_MAPAX_Brochure_EN.pdf");
 
-    // Expandable Rejected Candidates Audit Trace
+    // Alternatives & Rejected Candidates Audit Trace sub-tab
+    await user.click(screen.getByRole("tab", { name: /Alternatives & Audit/i }));
     const rejSection = screen.getByTestId("rejected-audit-section");
-    await user.click(within(rejSection).getByRole("button", { name: /Rejected Candidates Audit Trace/i }));
     expect(rejSection).toHaveTextContent("R11_CRUSH");
+    expect(rejSection).toHaveTextContent("LDPE-MONO-30");
+
+    // Collapse & re-expand audit trace toggle
+    const toggleBtn = within(rejSection).getByRole("button", { name: /Rejected Candidates Audit Trace/i });
+    await user.click(toggleBtn);
+    expect(rejSection).not.toHaveTextContent("LDPE-MONO-30");
+    await user.click(toggleBtn);
     expect(rejSection).toHaveTextContent("LDPE-MONO-30");
   });
 
@@ -459,9 +478,9 @@ describe("BarrierIQ Frontend Workspace", () => {
     expect(reviewBanner).toHaveTextContent("water_activity");
     expect(recommendationCalls).toBe(0);
 
-    // 3. User reviews and clicks Get Recommendation
+    // 3. User reviews and clicks Get Recommendation (Phase A explain=false + Phase B explain=true)
     await user.click(screen.getByRole("button", { name: /Get Recommendation/i }));
-    await waitFor(() => expect(recommendationCalls).toBe(1));
+    await waitFor(() => expect(recommendationCalls).toBe(2));
   });
 
   it("renders no_feasible_solution with active safety flags and auto-expanded rejection audit trace", async () => {
@@ -569,6 +588,8 @@ describe("BarrierIQ Frontend Workspace", () => {
     await user.click(screen.getByRole("checkbox", { name: /AI Grounded Explanation/i }));
     await user.click(screen.getByRole("button", { name: /Get Recommendation/i }));
 
+    await screen.findByTestId("primary-recommendation-card");
+    await user.click(screen.getByRole("tab", { name: /Rationale & Evidence/i }));
     expect(await screen.findByTestId("explanation-mode-badge")).toHaveTextContent("Explanation Off");
 
     // Inspect slash-delimited structure detail in Catalog
@@ -577,5 +598,464 @@ describe("BarrierIQ Frontend Workspace", () => {
     await user.click(rowCell);
 
     expect(await screen.findByText(/Food Packaging Technology Table 7.4/i)).toBeInTheDocument();
+  });
+
+  it("renders Phase A immediately with explanation skeleton, cancels stale Phase B on re-submit, and hydrates newest Phase B", async () => {
+    const phaseBResolvers: Array<{
+      resolve: (res: Response) => void;
+      signal?: AbortSignal | null;
+      shelfLifeDays?: number;
+    }> = [];
+
+    installBaseHandlers((url, init) => {
+      if (url.endsWith("/api/v1/recommendations")) {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        if (body.explain === false) {
+          return jsonResponse({
+            ...MOCK_CHIPS_RECOMMENDATION,
+            explanation_mode: "none",
+            explanation: null,
+          });
+        }
+        // Phase B (explain === true): hold open until test resolves it
+        return new Promise<Response>((resolve) => {
+          phaseBResolvers.push({
+            resolve,
+            signal: init?.signal,
+            shelfLifeDays: body.storage?.shelf_life_days,
+          });
+        }) as unknown as Response;
+      }
+      return null;
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    // 1. Trigger first recommendation: Phase A renders immediately while Phase B shows skeleton
+    await user.click(screen.getByRole("button", { name: /Get Recommendation/i }));
+
+    expect(await screen.findByTestId("primary-recommendation-card")).toHaveTextContent("BOPP/MetPET/LDPE");
+    expect(screen.getByTestId("map-stacked-bar")).toHaveTextContent("N₂ 100%");
+
+    await user.click(screen.getByRole("tab", { name: /Rationale & Evidence/i }));
+    expect(screen.getByTestId("citation-linde_p81_c00")).toBeInTheDocument();
+    expect(screen.getByTestId("explanation-loading-skeleton")).toBeInTheDocument();
+    expect(screen.getByTestId("explanation-mode-badge")).toHaveTextContent("Generating Explanation…");
+    expect(phaseBResolvers.length).toBe(1);
+
+    // 2. Return to Configure and re-submit with updated shelf life BEFORE first Phase B resolves -> aborts first Phase B
+    await user.click(screen.getByRole("button", { name: /← Edit Inputs/i }));
+    const shelfInput = screen.getByLabelText(/Target Shelf Life/i);
+    await user.clear(shelfInput);
+    await user.type(shelfInput, "180");
+    await user.click(screen.getByRole("button", { name: /Get Recommendation/i }));
+
+    await screen.findByTestId("primary-recommendation-card");
+    await waitFor(() => expect(phaseBResolvers.length).toBe(2));
+    expect(phaseBResolvers[0].signal?.aborted).toBe(true);
+
+    await user.click(screen.getByRole("tab", { name: /Rationale & Evidence/i }));
+
+    // Resolve stale first Phase B with wrong text — must be ignored!
+    phaseBResolvers[0].resolve(
+      jsonResponse({
+        ...MOCK_CHIPS_RECOMMENDATION,
+        explanation_mode: "llm_grounded",
+        explanation: {
+          ...MOCK_CHIPS_RECOMMENDATION.explanation!,
+          summary: "STALE_PHASE_B_SHOULD_BE_IGNORED",
+        },
+      }),
+    );
+
+    // Resolve second (active) Phase B -> hydrates cleanly
+    phaseBResolvers[1].resolve(
+      jsonResponse({
+        ...MOCK_CHIPS_RECOMMENDATION,
+        explanation_mode: "llm_grounded",
+        explanation: {
+          ...MOCK_CHIPS_RECOMMENDATION.explanation!,
+          summary: "FRESH_180_DAY_GROUNDED_SUMMARY",
+        },
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("explanation-mode-badge")).toHaveTextContent("LLM Grounded");
+    });
+    expect(screen.getByTestId("explanation-panel")).toHaveTextContent("FRESH_180_DAY_GROUNDED_SUMMARY");
+    expect(screen.getByTestId("explanation-panel")).not.toHaveTextContent("STALE_PHASE_B_SHOULD_BE_IGNORED");
+  });
+
+  it("switches between Packaging Recommender and Material & Commodity Catalog instantly without re-fetching", async () => {
+    let commoditiesFetches = 0;
+    let structuresFetches = 0;
+
+    installBaseHandlers((url) => {
+      if (url.endsWith("/api/v1/commodities")) {
+        commoditiesFetches += 1;
+        return jsonResponse(MOCK_COMMODITIES);
+      }
+      if (url.endsWith("/api/v1/packaging-structures")) {
+        structuresFetches += 1;
+        return jsonResponse(ALL_STRUCTURES);
+      }
+      return null;
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await waitFor(() => {
+      expect(commoditiesFetches).toBe(1);
+      expect(structuresFetches).toBe(1);
+    });
+
+    // Switch back and forth multiple times — zero additional fetches
+    await user.click(screen.getByRole("button", { name: /Material & Commodity Catalog/i }));
+    expect(await screen.findByTestId("catalog-structures-table")).toHaveTextContent("BOPP/MetPET/LDPE");
+
+    await user.click(screen.getByRole("button", { name: /Packaging Recommender/i }));
+    await user.click(screen.getByRole("button", { name: /Material & Commodity Catalog/i }));
+    expect(screen.getByTestId("catalog-structures-table")).toHaveTextContent("LDPE/BOARD/LDPE/AL/LDPE-CARTON");
+
+    expect(commoditiesFetches).toBe(1);
+    expect(structuresFetches).toBe(1);
+  });
+
+  it("guides Configure -> Report sub-tabs -> Edit Inputs -> View Current Report while preserving form state and recovering on Phase A error", async () => {
+    let failPhaseAOnce = true;
+    let recommendationCalls = 0;
+
+    installBaseHandlers((url, init) => {
+      if (url.endsWith("/api/v1/recommendations")) {
+        recommendationCalls += 1;
+        if (failPhaseAOnce) {
+          failPhaseAOnce = false;
+          return jsonResponse(
+            { error: { code: "db_unavailable", message: "Neon connection timeout", details: null } },
+            503,
+          );
+        }
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        if (body.explain === false) {
+          return jsonResponse({
+            ...MOCK_CHIPS_RECOMMENDATION,
+            explanation_mode: "none",
+            explanation: null,
+          });
+        }
+        return jsonResponse(MOCK_CHIPS_RECOMMENDATION);
+      }
+      return null;
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    // 1. Initial load shows Configure view only (no side-by-side Report dashboard)
+    expect(screen.getByTestId("configure-workspace")).toBeInTheDocument();
+    expect(screen.queryByTestId("report-workspace")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("primary-recommendation-card")).not.toBeInTheDocument();
+
+    // Enter shelf life so we can verify form preservation across Configure <-> Report transitions
+    const shelfInput = screen.getByLabelText(/Target Shelf Life/i);
+    await user.type(shelfInput, "120");
+
+    // 2. Phase A error returns automatically to Configure with error alert visible
+    await user.click(screen.getByRole("button", { name: /Get Recommendation/i }));
+    expect(await screen.findByTestId("configure-submit-error")).toHaveTextContent(
+      "Neon connection timeout",
+    );
+    expect(screen.getByTestId("configure-workspace")).toBeInTheDocument();
+    expect(recommendationCalls).toBe(1);
+
+    // 3. Retry succeeds -> transitions to Report view on the Decision sub-tab
+    await user.click(screen.getByRole("button", { name: /Get Recommendation/i }));
+    expect(await screen.findByTestId("report-workspace")).toBeInTheDocument();
+    expect(screen.queryByTestId("configure-workspace")).not.toBeInTheDocument();
+
+    const decisionTab = screen.getByRole("tab", { name: /^Decision$/i });
+    expect(decisionTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("primary-recommendation-card")).toHaveTextContent("BOPP/MetPET/LDPE");
+    await waitFor(() => expect(recommendationCalls).toBe(3)); // 1 failed + Phase A + Phase B
+
+    // Switch through Rationale & Evidence and Alternatives & Audit sub-tabs
+    await user.click(screen.getByRole("tab", { name: /Rationale & Evidence/i }));
+    expect(await screen.findByTestId("explanation-panel")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: /Alternatives & Audit/i }));
+    expect(screen.getByTestId("alternatives-section")).toHaveTextContent("PET/Al/CPP");
+    expect(screen.getByTestId("rejected-audit-section")).toHaveTextContent("R11_CRUSH");
+
+    // Navbar Catalog switch and back preserves Report view
+    await user.click(screen.getByRole("button", { name: /Material & Commodity Catalog/i }));
+    expect(await screen.findByTestId("catalog-structures-table")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Packaging Recommender/i }));
+    expect(screen.getByTestId("report-workspace")).toBeInTheDocument();
+
+    // 4. Clicking ← Edit Inputs returns to Configure with form state + View Current Report → banner
+    await user.click(screen.getByRole("button", { name: /← Edit Inputs/i }));
+    expect(screen.getByTestId("configure-workspace")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Target Shelf Life/i)).toHaveValue(120);
+
+    const resumeBanner = screen.getByTestId("resume-report-banner");
+    expect(resumeBanner).toHaveTextContent("BOPP/MetPET/LDPE");
+
+    await user.click(screen.getByRole("button", { name: /View Current Report →/i }));
+    expect(screen.getByTestId("report-workspace")).toBeInTheDocument();
+    expect(recommendationCalls).toBe(3); // zero extra API calls when jumping back
+  });
+
+  it("updates Priority Weight presets and resets modified preset fields via Reset to preset", async () => {
+    installBaseHandlers();
+    const user = userEvent.setup();
+    render(<App />);
+
+    expect(screen.getByTestId("priority-weights-summary")).toHaveTextContent("50% / 30% / 20%");
+
+    await user.click(screen.getByRole("button", { name: /Eco-First/i }));
+    expect(screen.getByTestId("priority-weights-summary")).toHaveTextContent("25% / 15% / 60%");
+
+    await user.click(screen.getByRole("button", { name: /Max Protection/i }));
+    expect(screen.getByTestId("priority-weights-summary")).toHaveTextContent("70% / 15% / 15%");
+
+    // Modifying preset shelf life reveals Modified badge + Reset to preset button
+    expect(screen.queryByTestId("preset-modified-badge")).not.toBeInTheDocument();
+    const shelfInput = screen.getByLabelText(/Target Shelf Life/i);
+    await user.type(shelfInput, "180");
+
+    expect(screen.getByTestId("preset-modified-badge")).toHaveTextContent("Modified");
+    await user.click(screen.getByRole("button", { name: /Reset to preset/i }));
+
+    expect(shelfInput).toHaveValue(null);
+    expect(screen.queryByTestId("preset-modified-badge")).not.toBeInTheDocument();
+  });
+
+  it("submits Quick Fill composer on Ctrl+Enter keyboard shortcut", async () => {
+    let parseCalls = 0;
+    const mockParsed: ParseResponse = {
+      matched_preset: true,
+      commodity_slug: "whole-milk-uht",
+      overrides: {},
+      custom_food: null,
+      storage: { type: "ambient", shelf_life_days: 180 },
+      transport: {},
+      jurisdiction: "FSSAI",
+      assumptions: ["Matched UHT whole milk preset"],
+      missing_fields: [],
+      unmapped_notes: [],
+      requires_confirmation: true,
+    };
+
+    installBaseHandlers((url) => {
+      if (url.endsWith("/api/v1/parse")) {
+        parseCalls += 1;
+        return jsonResponse(mockParsed);
+      }
+      return null;
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    const textarea = screen.getByLabelText(/Natural-language food description/i);
+    await user.type(textarea, "Ambient UHT whole milk in India{Control>}{Enter}{/Control}");
+
+    expect(await screen.findByTestId("parse-review-banner")).toHaveTextContent(
+      "Preset: whole-milk-uht",
+    );
+    expect(parseCalls).toBe(1);
+  });
+
+  it("hands off a commodity from Catalog via 'Evaluate in Recommender →' into Configure view", async () => {
+    const milkDetail: CommodityDetail = {
+      ...MOCK_CHIPS_DETAIL,
+      id: 2,
+      slug: "whole-milk-uht",
+      name: "UHT whole milk",
+      category: "dairy",
+      physical_state: "liquid",
+    };
+
+    installBaseHandlers((url) => {
+      if (url.endsWith("/api/v1/commodities/whole-milk-uht")) {
+        return jsonResponse(milkDetail);
+      }
+      return null;
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Food Commodity Preset/i)).toHaveValue("potato-chips");
+    });
+
+    // Navigate to Catalog -> Food Commodities -> inspect UHT whole milk -> Evaluate in Recommender →
+    await user.click(screen.getByRole("button", { name: /Material & Commodity Catalog/i }));
+    await user.click(screen.getByRole("tab", { name: /Food Commodities/i }));
+    await user.click(await screen.findByRole("button", { name: /UHT whole milk/i }));
+
+    const handoffBtn = await screen.findByRole("button", { name: /Evaluate in Recommender →/i });
+    await user.click(handoffBtn);
+
+    expect(await screen.findByTestId("configure-workspace")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Food Commodity Preset/i)).toHaveValue("whole-milk-uht");
+  });
+
+  it("stores Recent Runs session history and switches instantaneously between scenarios without re-fetching", async () => {
+    let recommendationCalls = 0;
+
+    const milkRec: RecommendationResponse = {
+      ...MOCK_CHIPS_RECOMMENDATION,
+      request_id: "f9b8c7d6e5a4",
+      effective_profile: {
+        ...MOCK_CHIPS_RECOMMENDATION.effective_profile,
+        commodity_slug: "whole-milk-uht",
+        name: "UHT whole milk",
+        physical_state: "liquid",
+        target_shelf_life_days: 180,
+      },
+      recommendation: {
+        ...MOCK_CHIPS_RECOMMENDATION.recommendation!,
+        code: "LDPE/BOARD/LDPE/AL/LDPE-CARTON",
+        name: "Aseptic liquid paperboard brick carton",
+        format_type: "aseptic_carton",
+      },
+      explanation: {
+        ...MOCK_CHIPS_RECOMMENDATION.explanation!,
+        summary: "UHT_MILK_GROUNDED_EXPLANATION",
+      },
+    };
+
+    installBaseHandlers((url, init) => {
+      if (url.endsWith("/api/v1/recommendations")) {
+        recommendationCalls += 1;
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        const isMilk = body.commodity_slug === "whole-milk-uht";
+        const target = isMilk ? milkRec : MOCK_CHIPS_RECOMMENDATION;
+        if (body.explain === false) {
+          return jsonResponse({ ...target, explanation_mode: "none", explanation: null });
+        }
+        return jsonResponse(target);
+      }
+      return null;
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Food Commodity Preset/i)).toHaveValue("potato-chips");
+    });
+
+    // Run #1: Potato chips (Phase A + Phase B = 2 calls)
+    await user.click(screen.getByRole("button", { name: /Get Recommendation/i }));
+    expect(await screen.findByTestId("primary-recommendation-card")).toHaveTextContent(
+      "BOPP/MetPET/LDPE",
+    );
+    await waitFor(() => expect(recommendationCalls).toBe(2));
+
+    // Return to Configure and run #2: UHT whole milk (Phase A + Phase B = 2 more calls -> 4 total)
+    await user.click(screen.getByRole("button", { name: /← Edit Inputs/i }));
+    await user.selectOptions(screen.getByLabelText(/Food Commodity Preset/i), "whole-milk-uht");
+    await user.click(screen.getByRole("button", { name: /Get Recommendation/i }));
+
+    expect(await screen.findByTestId("primary-recommendation-card")).toHaveTextContent(
+      "LDPE/BOARD/LDPE/AL/LDPE-CARTON",
+    );
+    await waitFor(() => expect(recommendationCalls).toBe(4));
+
+    // Recent Runs (2) switcher appears -> jump back to Potato chips with ZERO new API calls
+    const recentBtn = screen.getByTestId("recent-runs-trigger");
+    expect(recentBtn).toHaveTextContent("Recent Runs (2)");
+    await user.click(recentBtn);
+
+    const menu = screen.getByTestId("recent-runs-menu");
+    await user.click(within(menu).getByRole("menuitem", { name: /BOPP\/MetPET\/LDPE/i }));
+
+    expect(screen.getByTestId("primary-recommendation-card")).toHaveTextContent("BOPP/MetPET/LDPE");
+    await user.click(screen.getByRole("tab", { name: /Rationale & Evidence/i }));
+    expect(screen.getByTestId("explanation-mode-badge")).toHaveTextContent("LLM Grounded");
+    expect(recommendationCalls).toBe(4);
+  });
+
+  it("copies formatted engineering spec sheet and deterministic request_id to clipboard", async () => {
+    installBaseHandlers();
+    const user = userEvent.setup();
+    const writeTextSpy = vi.spyOn(navigator.clipboard, "writeText");
+    render(<App />);
+
+    await user.click(screen.getByRole("button", { name: /Get Recommendation/i }));
+    await screen.findByTestId("primary-recommendation-card");
+
+    // 1. Copy Spec Sheet
+    await user.click(screen.getByRole("button", { name: /Copy Spec Sheet/i }));
+    expect(writeTextSpy).toHaveBeenCalledTimes(1);
+    const copiedSpec = writeTextSpy.mock.calls[0][0];
+    expect(copiedSpec).toContain("BOPP/MetPET/LDPE");
+    expect(copiedSpec).toContain("a7e61207637d");
+    expect(copiedSpec).toContain("MAP Gas Flush");
+
+    // 2. Copy request_id badge
+    await user.click(screen.getByTestId("copy-request-id-btn"));
+    expect(writeTextSpy).toHaveBeenCalledWith("a7e61207637d");
+  });
+
+  it("aborts in-flight Phase B recommendation call when starting a new Parse Description", async () => {
+    const phaseBSignals: Array<AbortSignal | null | undefined> = [];
+    const mockParsed: ParseResponse = {
+      matched_preset: true,
+      commodity_slug: "whole-milk-uht",
+      overrides: {},
+      custom_food: null,
+      storage: { type: "ambient", shelf_life_days: 180 },
+      transport: {},
+      jurisdiction: "FSSAI",
+      assumptions: ["Matched UHT whole milk preset"],
+      missing_fields: [],
+      unmapped_notes: [],
+      requires_confirmation: true,
+    };
+
+    installBaseHandlers((url, init) => {
+      if (url.endsWith("/api/v1/recommendations")) {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        if (body.explain === false) {
+          return jsonResponse({
+            ...MOCK_CHIPS_RECOMMENDATION,
+            explanation_mode: "none",
+            explanation: null,
+          });
+        }
+        phaseBSignals.push(init?.signal);
+        return new Promise<Response>(() => {
+          // Hold Phase B open to verify immediate abort on new Parse Description
+        }) as unknown as Response;
+      }
+      if (url.endsWith("/api/v1/parse")) {
+        return jsonResponse(mockParsed);
+      }
+      return null;
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole("button", { name: /Get Recommendation/i }));
+    await screen.findByTestId("primary-recommendation-card");
+    await waitFor(() => expect(phaseBSignals.length).toBe(1));
+    expect(phaseBSignals[0]?.aborted).toBe(false);
+
+    // Return to Configure and trigger Parse Description -> must abort in-flight Phase B immediately
+    await user.click(screen.getByRole("button", { name: /← Edit Inputs/i }));
+    const textarea = screen.getByLabelText(/Natural-language food description/i);
+    await user.type(textarea, "Ambient UHT whole milk in India");
+    await user.click(screen.getByRole("button", { name: /Parse Description/i }));
+
+    expect(await screen.findByTestId("parse-review-banner")).toBeInTheDocument();
+    expect(phaseBSignals[0]?.aborted).toBe(true);
   });
 });

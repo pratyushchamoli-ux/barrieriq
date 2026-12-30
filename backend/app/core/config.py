@@ -18,14 +18,21 @@ class Settings:
     chroma_path: str | None = None
     llm_provider: str = DEFAULT_LLM_PROVIDER
     llm_model: str = DEFAULT_LLM_MODEL
+    llm_parse_model: str | None = None
+    llm_thinking_budget: int = 0
     gemini_api_key: str | None = None
-    llm_timeout_seconds: float = 45.0
+    llm_timeout_seconds: float = 20.0
+    catalog_cache_ttl_seconds: float = 300.0
+    rag_cache_max_size: int = 256
+    llm_cache_max_size: int = 256
+    parse_cache_max_size: int = 128
 
 
 def get_settings(
     database_url: str | None = None,
     chroma_path: str | None = None,
     gemini_api_key: str | None = None,
+    catalog_cache_ttl_seconds: float | None = None,
 ) -> Settings:
     try:
         from dotenv import load_dotenv
@@ -41,7 +48,22 @@ def get_settings(
         resolved_key = raw_key or None
 
     provider = (os.environ.get("LLM_PROVIDER") or DEFAULT_LLM_PROVIDER).strip() or DEFAULT_LLM_PROVIDER
-    model = (os.environ.get("LLM_MODEL") or DEFAULT_LLM_MODEL).strip() or DEFAULT_LLM_MODEL
+    model = (
+        os.environ.get("LLM_MODEL") or os.environ.get("GEMINI_MODEL") or DEFAULT_LLM_MODEL
+    ).strip() or DEFAULT_LLM_MODEL
+    raw_parse_model = (os.environ.get("LLM_PARSE_MODEL") or "").strip() or None
+
+    raw_budget = (os.environ.get("LLM_THINKING_BUDGET") or "0").strip()
+    try:
+        thinking_budget = int(raw_budget)
+    except ValueError:
+        thinking_budget = 0
+
+    ttl = (
+        float(catalog_cache_ttl_seconds)
+        if catalog_cache_ttl_seconds is not None
+        else float(os.environ.get("CATALOG_CACHE_TTL_SECONDS", "300"))
+    )
 
     return Settings(
         database_url=database_url or os.environ.get("DATABASE_URL"),
@@ -50,6 +72,9 @@ def get_settings(
         chroma_path=chroma_path if chroma_path is not None else os.environ.get("CHROMA_PATH"),
         llm_provider=provider,
         llm_model=model,
+        llm_parse_model=raw_parse_model,
+        llm_thinking_budget=thinking_budget,
         gemini_api_key=resolved_key,
-        llm_timeout_seconds=float(os.environ.get("LLM_TIMEOUT_SECONDS", "45")),
+        llm_timeout_seconds=float(os.environ.get("LLM_TIMEOUT_SECONDS", "20")),
+        catalog_cache_ttl_seconds=ttl,
     )

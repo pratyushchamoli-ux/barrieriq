@@ -94,7 +94,7 @@ def parse_food_description(
 
     user_prompt = (
         "<SEEDED_COMMODITIES>\n"
-        f"{json.dumps(preset_menu, ensure_ascii=False, indent=2)}\n"
+        f"{json.dumps(preset_menu, ensure_ascii=False, separators=(',', ':'))}\n"
         "</SEEDED_COMMODITIES>\n\n"
         f"<LOCKED_PRESET_SLUG>{forced_slug or ''}</LOCKED_PRESET_SLUG>\n\n"
         "<USER_DESCRIPTION>\n"

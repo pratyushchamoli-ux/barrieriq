@@ -28,6 +28,14 @@ def get_embedding_function() -> Any:
     return ONNXMiniLM_L6_V2()
 
 
+def warmup_embedding_function(collection: Any | None = None) -> None:
+    """Run a single lightweight dummy embedding at startup to initialize ONNX Runtime."""
+    ef = getattr(collection, "_embedding_function", None) if collection is not None else None
+    if ef is None:
+        ef = get_embedding_function()
+    ef(["packaging barrier warmup"])
+
+
 def open_collection(
     chroma_path: str | pathlib.Path | None = None,
     *,

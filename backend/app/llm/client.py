@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Protocol, TypeVar
+from typing import Any, Protocol, TypeVar
 
 from pydantic import BaseModel
 
@@ -50,6 +50,14 @@ class LLMClient(Protocol):
     ) -> T: ...
 
 
+def supports_thinking_budget(model: str) -> bool:
+    """Return True for Gemini 2.5+ / 3+ / 4+ models that accept `thinkingConfig.thinkingBudget`."""
+    m = model.strip().lower()
+    if m.startswith(("gemini-1.", "gemini-1-", "gemini-2.0")):
+        return False
+    return m.startswith("gemini-")
+
+
 class GeminiLLMClient:
     """Gemini Developer API adapter built on `google-genai` (never `google-generativeai`)."""
 
@@ -58,7 +66,9 @@ class GeminiLLMClient:
         *,
         api_key: str | None,
         model: str = "gemini-4-hydrogen",
-        timeout_seconds: float = 45.0,
+        timeout_seconds: float = 20.0,
+        thinking_budget: int | None = 0,
+        httpx_client: Any = None,
     ) -> None:
         if model.endswith("-latest"):
             raise ValueError(
@@ -67,6 +77,8 @@ class GeminiLLMClient:
         self._api_key = (api_key or "").strip() or None
         self._model = model
         self._timeout_seconds = max(1.0, float(timeout_seconds))
+        self._thinking_budget = thinking_budget
+        self._httpx_client = httpx_client
         self._sdk_client = None
 
     @property
@@ -81,6 +93,14 @@ class GeminiLLMClient:
     def model_name(self) -> str:
         return self._model
 
+    @property
+    def thinking_budget(self) -> int | None:
+        return self._thinking_budget
+
+    @property
+    def httpx_client(self) -> Any:
+        return self._httpx_client
+
     def _get_sdk_client(self):
         if not self._api_key:
             raise LLMNotConfiguredError("GEMINI_API_KEY is not configured")
@@ -89,11 +109,40 @@ class GeminiLLMClient:
             from google.genai import types
 
             timeout_ms = max(1000, int(self._timeout_seconds * 1000))
+            http_kwargs: dict[str, Any] = {"timeout": timeout_ms}
+            if self._httpx_client is not None:
+                http_kwargs["httpx_client"] = self._httpx_client
             self._sdk_client = genai.Client(
                 api_key=self._api_key,
-                http_options=types.HttpOptions(timeout=timeout_ms),
+                http_options=types.HttpOptions(**http_kwargs),
             )
         return self._sdk_client
+
+    def _build_generate_config(
+        self,
+        *,
+        system_prompt: str,
+        schema: type[BaseModel],
+        temperature: float,
+        include_thinking: bool = True,
+    ):
+        from google.genai import types
+
+        cfg_kwargs: dict[str, Any] = {
+            "system_instruction": system_prompt,
+            "temperature": temperature,
+            "response_mime_type": "application/json",
+            "response_json_schema": schema.model_json_schema(),
+        }
+        if (
+            include_thinking
+            and self._thinking_budget is not None
+            and supports_thinking_budget(self._model)
+        ):
+            cfg_kwargs["thinking_config"] = types.ThinkingConfig(
+                thinking_budget=self._thinking_budget,
+            )
+        return types.GenerateContentConfig(**cfg_kwargs)
 
     def generate_structured(
         self,
@@ -106,22 +155,23 @@ class GeminiLLMClient:
         if not self.is_configured:
             raise LLMNotConfiguredError("GEMINI_API_KEY is not configured")
 
-        from google.genai import types
-
         client = self._get_sdk_client()
         response = None
         last_exc: Exception | None = None
+        use_thinking = True
+
         for attempt in range(2):
             try:
+                config = self._build_generate_config(
+                    system_prompt=system_prompt,
+                    schema=schema,
+                    temperature=temperature,
+                    include_thinking=use_thinking,
+                )
                 response = client.models.generate_content(
                     model=self._model,
                     contents=user_prompt,
-                    config=types.GenerateContentConfig(
-                        system_instruction=system_prompt,
-                        temperature=temperature,
-                        response_mime_type="application/json",
-                        response_json_schema=schema.model_json_schema(),
-                    ),
+                    config=config,
                 )
                 last_exc = None
                 break
@@ -130,8 +180,12 @@ class GeminiLLMClient:
             except Exception as exc:  # noqa: BLE001
                 last_exc = exc
                 emsg = str(exc).lower()
+                if attempt == 0 and use_thinking and "thinking" in emsg and "400" in emsg:
+                    log.warning("Model %s rejected thinking_config; retrying without thinking_config", self._model)
+                    use_thinking = False
+                    continue
                 if attempt == 0 and ("503" in emsg or "unavailable" in emsg):
-                    time.sleep(1.5)
+                    time.sleep(0.6)
                     continue
                 ename = type(exc).__name__.lower()
                 if "timeout" in ename or "timed out" in emsg or "deadline" in emsg:
@@ -153,7 +207,7 @@ class GeminiLLMClient:
             raise LLMProviderError(f"Gemini output failed {schema.__name__} validation: {exc}") from exc
 
 
-def build_llm_client(settings: Settings) -> LLMClient:
+def build_llm_client(settings: Settings, *, httpx_client: Any = None) -> LLMClient:
     provider = settings.llm_provider.lower()
     if provider != "gemini":
         raise ValueError(f"Unsupported LLM_PROVIDER: {settings.llm_provider!r} (expected 'gemini')")
@@ -161,4 +215,21 @@ def build_llm_client(settings: Settings) -> LLMClient:
         api_key=settings.gemini_api_key,
         model=settings.llm_model,
         timeout_seconds=settings.llm_timeout_seconds,
+        thinking_budget=settings.llm_thinking_budget,
+        httpx_client=httpx_client,
+    )
+
+
+def build_parse_llm_client(settings: Settings, *, httpx_client: Any = None) -> LLMClient:
+    """Build `/api/v1/parse` client with `thinking_budget=0` and optional `LLM_PARSE_MODEL` override."""
+    provider = settings.llm_provider.lower()
+    if provider != "gemini":
+        raise ValueError(f"Unsupported LLM_PROVIDER: {settings.llm_provider!r} (expected 'gemini')")
+    parse_model = settings.llm_parse_model or settings.llm_model
+    return GeminiLLMClient(
+        api_key=settings.gemini_api_key,
+        model=parse_model,
+        timeout_seconds=settings.llm_timeout_seconds,
+        thinking_budget=0,
+        httpx_client=httpx_client,
     )
