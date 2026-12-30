@@ -1,0 +1,318 @@
+[
+  {
+    "filename": "USDA_FDC_download_page.html",
+    "url": "https://fdc.nal.usda.gov/download-datasets",
+    "download_date": "2026-12-04",
+    "doc_type": "html_index",
+    "local_path": "data/raw/USDA_FDC_download_page.html",
+    "status": "ok",
+    "bytes": 184526,
+    "content_type": "text/html"
+  },
+  {
+    "filename": "UCDavis_Produce_Facts_Sheets.html",
+    "url": "https://postharvest.ucdavis.edu/produce-facts-sheets",
+    "download_date": "2026-12-04",
+    "doc_type": "html_index",
+    "local_path": "data/raw/UCDavis_Produce_Facts_Sheets.html",
+    "status": "failed",
+    "error": "<HTTPError 403: 'Forbidden'>"
+  },
+  {
+    "filename": "VT_FST-485.pdf",
+    "url": "https://www.vt.edu/content/dam/pubs_ext_vt_edu/FST/fst-485/FST-485.pdf",
+    "download_date": "2026-12-04",
+    "doc_type": "pdf_aw_ph",
+    "local_path": "data/sources/VT_FST-485.pdf",
+    "status": "ok",
+    "bytes": 333748,
+    "content_type": "application/pdf"
+  },
+  {
+    "filename": "KState_pH_chart.pdf",
+    "url": "https://cottonwood.k-state.edu/documents/fcs-docs/pH%20chart.pdf",
+    "download_date": "2026-12-04",
+    "doc_type": "pdf_ph",
+    "local_path": "data/sources/KState_pH_chart.pdf",
+    "status": "ok",
+    "bytes": 214880,
+    "content_type": "application/pdf"
+  },
+  {
+    "filename": "CIRCULABILITY_Pocas_2023.pdf",
+    "url": "https://projects.au.dk/fileadmin/user_upload/CIRCULABILITY_Cost_Action/Seminar_2023/2.Food_protection__shelf-life_and_barrier_properties_Fatima_Pocas.pdf",
+    "download_date": "2026-12-04",
+    "doc_type": "pdf_barrier_req",
+    "local_path": "data/sources/CIRCULABILITY_Pocas_2023.pdf",
+    "status": "ok",
+    "bytes": 1676617,
+    "content_type": "application/pdf"
+  },
+  {
+    "filename": "Schmid2012_IVV_barrier_figure.html",
+    "url": "https://www.researchgate.net/figure/Barrier-requirements-of-selected-food-and-pharmaceuticals_fig5_235338661",
+    "download_date": "2026-12-04",
+    "doc_type": "html_figure",
+    "local_path": "data/raw/Schmid2012_IVV_barrier_figure.html",
+    "status": "failed",
+    "error": "<HTTPError 403: 'Forbidden'>"
+  },
+  {
+    "filename": "Toray_Films_Europe_TDS.html",
+    "url": "https://www.torayfilms.eu/en/technical-datasheet/",
+    "download_date": "2026-12-04",
+    "doc_type": "tds_index",
+    "local_path": "data/raw/Toray_Films_Europe_TDS.html",
+    "status": "ok",
+    "bytes": 163669,
+    "content_type": "text/html; charset=UTF-8"
+  },
+  {
+    "filename": "Toray_Barrialox.html",
+    "url": "https://www.taf.toray/en/products/barrialox.html",
+    "download_date": "2026-12-04",
+    "doc_type": "tds_html",
+    "local_path": "data/raw/Toray_Barrialox.html",
+    "status": "ok",
+    "bytes": 18786,
+    "content_type": "text/html"
+  },
+  {
+    "filename": "Cosmo_BOPP_89931184255.pdf",
+    "url": "https://www.cosmofilms.com/public/uploads/pdf/89931184255.pdf",
+    "download_date": "2026-12-04",
+    "doc_type": "tds_pdf",
+    "local_path": "data/sources/Cosmo_BOPP_89931184255.pdf",
+    "status": "ok",
+    "bytes": 953944,
+    "content_type": "application/pdf"
+  },
+  {
+    "filename": "Cosmo_BOPP_1714717362.pdf",
+    "url": "https://www.cosmofilms.com/public/uploads/pdf/1714717362.pdf",
+    "download_date": "2026-12-04",
+    "doc_type": "tds_pdf",
+    "local_path": "data/sources/Cosmo_BOPP_1714717362.pdf",
+    "status": "ok",
+    "bytes": 86862,
+    "content_type": "application/pdf"
+  },
+  {
+    "filename": "Kuraray_EVAL.html",
+    "url": "https://www.kuraray.com/in-en/products/eval/",
+    "download_date": "2026-12-04",
+    "doc_type": "tds_html",
+    "local_path": "data/raw/Kuraray_EVAL.html",
+    "status": "ok",
+    "bytes": 88091,
+    "content_type": "text/html;charset=utf-8"
+  },
+  {
+    "filename": "Linde_MAPAX_Brochure_EN.pdf",
+    "url": "https://static.prd.echannel.linde.com/wcsstore/NL_RES_Industrial_Gas_Store/Attachment/Downloads/Applications/MAPAX_Brochure_EN.pdf",
+    "download_date": "2026-12-04",
+    "doc_type": "pdf_map",
+    "local_path": "data/sources/Linde_MAPAX_Brochure_EN.pdf",
+    "status": "ok",
+    "bytes": 4469504,
+    "content_type": "application/pdf"
+  },
+  {
+    "filename": "FAO_Food_Packaging_Manual.pdf",
+    "url": "https://www.fao.org/fileadmin/user_upload/sap/docs/Food%20Packaging%20Manual.pdf",
+    "download_date": "2026-12-04",
+    "doc_type": "pdf_manual",
+    "local_path": "data/sources/FAO_Food_Packaging_Manual.pdf",
+    "status": "ok",
+    "bytes": 5191542,
+    "content_type": "application/pdf"
+  },
+  {
+    "filename": "Food_Packaging_Technology.pdf",
+    "url": "https://polymerinnovationblog.com/wp-content/uploads/2017/02/Food-Packaging-Technology.pdf",
+    "download_date": "2026-12-04",
+    "doc_type": "pdf_book",
+    "local_path": "data/sources/Food_Packaging_Technology.pdf",
+    "status": "ok",
+    "bytes": 2499760,
+    "content_type": "application/pdf"
+  },
+  {
+    "filename": "Toray_TDS_Lumirror_10_25.pdf",
+    "url": "https://www.torayfilms.eu/wp-content/Toray-Salesforce-Webservices/lib/proxy-download.php?id=0686900000zsaddAAA&name=Lumirror+10.25",
+    "download_date": "2026-12-04",
+    "doc_type": "tds_pdf",
+    "local_path": "data/sources/Toray_TDS_Lumirror_10_25.pdf",
+    "status": "failed",
+    "error": "<HTTPError 403: 'Forbidden'>"
+  },
+  {
+    "filename": "Toray_TDS_Lumirror_10_21.pdf",
+    "url": "https://www.torayfilms.eu/wp-content/Toray-Salesforce-Webservices/lib/proxy-download.php?id=0686900000zsaxNAAQ&name=Lumirror+10.21",
+    "download_date": "2026-12-04",
+    "doc_type": "tds_pdf",
+    "local_path": "data/sources/Toray_TDS_Lumirror_10_21.pdf",
+    "status": "failed",
+    "error": "<HTTPError 403: 'Forbidden'>"
+  },
+  {
+    "filename": "Toray_TDS_Lumirror_10_51.pdf",
+    "url": "https://www.torayfilms.eu/wp-content/Toray-Salesforce-Webservices/lib/proxy-download.php?id=0686900000ztyc4AAA&name=Lumirror+10.51",
+    "download_date": "2026-12-04",
+    "doc_type": "tds_pdf",
+    "local_path": "data/sources/Toray_TDS_Lumirror_10_51.pdf",
+    "status": "failed",
+    "error": "<HTTPError 403: 'Forbidden'>"
+  },
+  {
+    "filename": "Toray_TDS_Lumirror_60_13.pdf",
+    "url": "https://www.torayfilms.eu/wp-content/Toray-Salesforce-Webservices/lib/proxy-download.php?id=0686900001ETiEpAAL&name=Lumirror+60.13",
+    "download_date": "2026-12-04",
+    "doc_type": "tds_pdf",
+    "local_path": "data/sources/Toray_TDS_Lumirror_60_13.pdf",
+    "status": "failed",
+    "error": "<HTTPError 403: 'Forbidden'>"
+  },
+  {
+    "filename": "Toray_TDS_Torayfan_PAX-O.pdf",
+    "url": "https://www.torayfilms.eu/wp-content/Toray-Salesforce-Webservices/lib/proxy-download.php?id=068bF00000E1ra5QAB&name=Torayfan+PAX-O",
+    "download_date": "2026-12-04",
+    "doc_type": "tds_pdf",
+    "local_path": "data/sources/Toray_TDS_Torayfan_PAX-O.pdf",
+    "status": "failed",
+    "error": "<HTTPError 403: 'Forbidden'>"
+  },
+  {
+    "filename": "Toray_TDS_Claryl_M_AND_M-O.pdf",
+    "url": "https://www.torayfilms.eu/wp-content/Toray-Salesforce-Webservices/lib/proxy-download.php?id=068bF00000ExTCXQA3&name=Claryl+M+AND+M-O",
+    "download_date": "2026-12-04",
+    "doc_type": "tds_pdf",
+    "local_path": "data/sources/Toray_TDS_Claryl_M_AND_M-O.pdf",
+    "status": "failed",
+    "error": "<HTTPError 403: 'Forbidden'>"
+  },
+  {
+    "filename": "Toray_TDS_Claryl_LID_and_LID-O.pdf",
+    "url": "https://www.torayfilms.eu/wp-content/Toray-Salesforce-Webservices/lib/proxy-download.php?id=068bF00000ExeixQAB&name=Claryl+LID+and+LID-O",
+    "download_date": "2026-12-04",
+    "doc_type": "tds_pdf",
+    "local_path": "data/sources/Toray_TDS_Claryl_LID_and_LID-O.pdf",
+    "status": "failed",
+    "error": "<HTTPError 403: 'Forbidden'>"
+  },
+  {
+    "filename": "Toray_TDS_Claryl_MP_AND_MP-O.pdf",
+    "url": "https://www.torayfilms.eu/wp-content/Toray-Salesforce-Webservices/lib/proxy-download.php?id=068bF00000ExhthQAB&name=Claryl+MP+AND+MP-O",
+    "download_date": "2026-12-04",
+    "doc_type": "tds_pdf",
+    "local_path": "data/sources/Toray_TDS_Claryl_MP_AND_MP-O.pdf",
+    "status": "failed",
+    "error": "<HTTPError 403: 'Forbidden'>"
+  },
+  {
+    "filename": "Toray_TDS_Lumirror_10_31.pdf",
+    "url": "https://www.torayfilms.eu/wp-content/Toray-Salesforce-Webservices/lib/proxy-download.php?id=068bF00000HNOKsQAP&name=Lumirror+10.31",
+    "download_date": "2026-12-04",
+    "doc_type": "tds_pdf",
+    "local_path": "data/sources/Toray_TDS_Lumirror_10_31.pdf",
+    "status": "failed",
+    "error": "<HTTPError 403: 'Forbidden'>"
+  },
+  {
+    "filename": "Toray_TDS_Claryl_HAB_AND_HAB-O.pdf",
+    "url": "https://www.torayfilms.eu/wp-content/Toray-Salesforce-Webservices/lib/proxy-download.php?id=068bF00000QMjNlQAL&name=Claryl+HAB+AND+HAB-O",
+    "download_date": "2026-12-04",
+    "doc_type": "tds_pdf",
+    "local_path": "data/sources/Toray_TDS_Claryl_HAB_AND_HAB-O.pdf",
+    "status": "failed",
+    "error": "<HTTPError 403: 'Forbidden'>"
+  },
+  {
+    "filename": "Toray_TDS_Lumirror_40_01.pdf",
+    "url": "https://www.torayfilms.eu/wp-content/Toray-Salesforce-Webservices/lib/proxy-download.php?id=068bF00000VuMnBQAV&name=Lumirror+40.01",
+    "download_date": "2026-12-04",
+    "doc_type": "tds_pdf",
+    "local_path": "data/sources/Toray_TDS_Lumirror_40_01.pdf",
+    "status": "failed",
+    "error": "<HTTPError 403: 'Forbidden'>"
+  },
+  {
+    "filename": "Toray_TDS_Lumirror_60_01.pdf",
+    "url": "https://www.torayfilms.eu/wp-content/Toray-Salesforce-Webservices/lib/proxy-download.php?id=068bF00000XxfTyQAJ&name=Lumirror+60.01",
+    "download_date": "2026-12-04",
+    "doc_type": "tds_pdf",
+    "local_path": "data/sources/Toray_TDS_Lumirror_60_01.pdf",
+    "status": "failed",
+    "error": "<HTTPError 403: 'Forbidden'>"
+  },
+  {
+    "filename": "FDA_Water_Activity_Guide.html",
+    "url": "https://www.fda.gov/inspections-compliance-enforcement-and-criminal-investigations/inspection-technical-guides/water-activity-aw-foods",
+    "download_date": "2026-12-04",
+    "doc_type": "html",
+    "local_path": "data/raw/FDA_Water_Activity_Guide.html",
+    "status": "ok",
+    "bytes": 41802,
+    "note": "fetched with curl (system trust store)"
+  },
+  {
+    "filename": "Polfilm_OTR_WVTR.html",
+    "url": "https://polfilm.net/en/article/otr_wvtr/",
+    "download_date": "2026-12-04",
+    "doc_type": "html_table",
+    "local_path": "data/raw/Polfilm_OTR_WVTR.html",
+    "status": "ok",
+    "bytes": 73926,
+    "note": "fetched with curl; table has no test conditions or thickness -> not usable for seed values per sec 4.5"
+  },
+  {
+    "filename": "Toray_Barrialox_TDS.pdf",
+    "url": "https://www.taf.toray/en/products/pdf/barrialox.pdf",
+    "download_date": "2026-12-04",
+    "doc_type": "tds_pdf",
+    "local_path": "data/sources/Toray_Barrialox_TDS.pdf",
+    "status": "ok",
+    "bytes": 64506,
+    "note": "link found on Toray Barrialox page"
+  },
+  {
+    "filename": "FoodData_Central_foundation_food_csv_2026-10-29.zip",
+    "url": "https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_foundation_food_csv_2026-10-29.zip",
+    "download_date": "2026-12-04",
+    "doc_type": "usda_csv_zip",
+    "local_path": "data/sources/FoodData_Central_foundation_food_csv_2026-10-29.zip",
+    "status": "ok",
+    "bytes": 1127612,
+    "note": "link taken from USDA download page; archive lacks food.csv/food_nutrient.csv so descriptions cannot be mapped; JSON zip used instead"
+  },
+  {
+    "filename": "FoodData_Central_foundation_food_json_2026-10-29.zip",
+    "url": "https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_foundation_food_json_2026-10-29.zip",
+    "download_date": "2026-12-04",
+    "doc_type": "usda_json_zip",
+    "local_path": "data/sources/FoodData_Central_foundation_food_json_2026-10-29.zip",
+    "status": "ok",
+    "bytes": 696866,
+    "note": "extracted to data/raw/usda_foundation_json/"
+  },
+  {
+    "filename": "FSSAI_Packaging_Regulations_2018.pdf",
+    "url": "https://www.fao.org/faolex/en/documents/LEX-FAOC194990/food-safety-and-standards-packaging-regulations-2018-ind-2018/pdf",
+    "download_date": "2026-12-04",
+    "doc_type": "pdf_regulation",
+    "local_path": "data/sources/FSSAI_Packaging_Regulations_2018.pdf",
+    "status": "ok",
+    "bytes": 707163,
+    "note": "saved manually in data/sources/ (Version-IV 09.09.2022, 15 pp., Schedules I-IV)"
+  },
+  {
+    "filename": "FoodData_Central_sr_legacy_food_csv_2018-04.zip",
+    "url": "https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_sr_legacy_food_csv_2018-04.zip",
+    "download_date": "2026-12-04",
+    "doc_type": "usda_sr_legacy_csv_zip",
+    "local_path": "data/sources/FoodData_Central_sr_legacy_food_csv_2018-04.zip",
+    "status": "ok",
+    "bytes": 6074592,
+    "note": "extracted to data/raw/usda_sr_legacy/ for potato-chips, sliced-bread, and milk-powder moisture/fat"
+  }
+]

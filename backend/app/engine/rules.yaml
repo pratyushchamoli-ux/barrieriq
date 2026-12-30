@@ -1,0 +1,135 @@
+# Deterministic Rule Engine Configuration (architecture.md §5)
+# All thresholds, cutoffs, safety triggers, fallbacks, and weights are externalized here.
+
+versions:
+  engine: "1.0.0"
+  ruleset: "r1.0"
+  data: "d1.0"
+
+defaults:
+  jurisdiction: "FSSAI"
+  handling_stress: "medium"
+  storage_temp_c:
+    ambient: 25.0
+    chilled: 4.0
+    frozen: -18.0
+  storage_rh_pct:
+    ambient: 65.0
+    chilled: 85.0
+    frozen: 85.0
+  priorities:
+    protection: 0.50
+    cost: 0.30
+    sustainability: 0.20
+
+permeability:
+  ref_temp_c: 23.0
+  q10: 2.0
+  otr_dry_rh_pct: 50.0
+  otr_wet_rh_pct: 85.0
+  min_log_floor: 0.001
+
+food_contact:
+  fatty_fat_pct_threshold: 15.0
+  acidic_ph_threshold: 4.6
+
+respiration:
+  min_respiration_rate_ml_co2_kg_h: 1.0
+  high_barrier_otr_cutoff: 500.0
+  forbidden_modes:
+    - "vacuum"
+    - "aseptic"
+
+mechanical:
+  min_sealability: "fair"
+  sealability_order:
+    poor: 0
+    fair: 1
+    good: 2
+    excellent: 3
+  min_puncture_strength_n_high_stress: 8.0
+  full_credit_puncture_strength_n: 15.0
+  null_puncture_fallback:
+    enabled: true
+    rigid_formats:
+      - "rigid_bottle"
+      - "rigid_tray"
+      - "aseptic_carton"
+    min_flexible_thickness_um: 60.0
+    tough_layer_materials:
+      - "PA"
+      - "OPA"
+      - "ONY"
+      - "PET"
+      - "MetPET"
+      - "Barrialox-AlOx-PET"
+      - "Al"
+    min_layers_with_tough_material: 2
+    warning_message: "puncture_strength_n unavailable; evaluated via structural thickness/format fallback"
+  fallback_scores:
+    rigid: 0.85
+    tough_flexible: 0.70
+    thin_flexible: 0.40
+
+safety_flags:
+  low_acid_ph_threshold: 4.6
+  conservative_null_ph_aw_threshold: 0.85
+  anaerobic_pathogen:
+    storage_types:
+      - "chilled"
+    min_aw: 0.94
+    max_safe_shelf_life_days: 10
+    low_o2_threshold_pct: 5.0
+  low_acid_ambient:
+    storage_types:
+      - "ambient"
+    min_aw: 0.85
+  cold_chain_break:
+    refrigerated_storage_types:
+      - "chilled"
+      - "frozen"
+
+scoring:
+  protection_weights:
+    barrier_margin: 0.40
+    compatibility: 0.25
+    shelf_life_margin: 0.20
+    mechanical: 0.15
+  evidence_factors:
+    optimal: 1.00
+    acceptable: 0.90
+    conditional: 0.75
+    inferred: 0.60
+  compatibility_subscores:
+    optimal: 1.00
+    acceptable: 0.80
+    conditional: 0.50
+    inferred: 0.30
+  shelf_life_subscores:
+    unverified: 0.25
+    no_target_documented: 0.80
+    exact_match_base: 0.50
+    # Documented shelf life < requested: margin = floor + (base - floor) * (documented / target) in (0.25, 0.50).
+    # Penalized below 'supported' (>=0.50), yet never below 'unverified' (0.25) so missing data never beats documented evidence (§5.3).
+    below_target_floor: 0.25
+  sustainability_grades:
+    A: 80
+    B: 65
+    C: 50
+    D: 35
+
+custom_food_derivation:
+  # Fallback class-level requirements when a custom food omits explicit req_otr_* / req_wvtr_max (§5.6)
+  breathable_categories:
+    - "fresh_produce"
+  breathable_otr_window:
+    min: 1500.0
+    max: 10000.0
+  otr_max_by_oxygen_sensitivity:
+    high: 10.0
+    medium: 65.0
+    low: 500.0
+  wvtr_max_by_moisture_sensitivity:
+    high: 3.0
+    medium: 15.0
+    low: 25.0

@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "food-packaging-recommender"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+  "sqlalchemy>=2.0",
+  "alembic>=1.13",
+  "pg8000>=1.31",
+  "pydantic>=2.6",
+  "python-dotenv>=1.0",
+  "pyyaml>=6.0",
+  "fastapi>=0.115,<0.125",
+  "starlette<1.0",
+  "uvicorn>=0.30",
+  "pymupdf>=1.24",
+  "chromadb>=1.0",
+  "onnxruntime>=1.19",
+  "google-genai>=3.0",
+]
+
+[project.optional-dependencies]
+# <6.130 uses the pure-Python wheel (6.136+ mypyc _native DLL is blocked by Windows App Control)
+dev = ["pytest>=8", "hypothesis>=6.98,<6.130", "httpx>=0.27"]
+
+[tool.setuptools.packages.find]
+include = ["app*", "ingest*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["db: requires DATABASE_URL (use a separate Neon branch)"]

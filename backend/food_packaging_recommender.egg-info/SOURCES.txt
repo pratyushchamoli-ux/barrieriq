@@ -1,0 +1,11 @@
+pyproject.toml
+app/__init__.py
+app/db/__init__.py
+app/db/models.py
+food_packaging_recommender.egg-info/PKG-INFO
+food_packaging_recommender.egg-info/SOURCES.txt
+food_packaging_recommender.egg-info/dependency_links.txt
+food_packaging_recommender.egg-info/requires.txt
+food_packaging_recommender.egg-info/top_level.txt
+ingest/__init__.py
+ingest/download_sources.py

@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.hypothesis/
+chroma_data/
+data/chroma/
+data/raw/
+data/sources/*.pdf
+data/sources/*.html
+node_modules/
+dist/
